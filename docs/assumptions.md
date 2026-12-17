@@ -41,7 +41,26 @@ $$N_r = m g \left(\frac{l_f}{L}\cos\theta + \frac{h_{cg}}{L}\sin\theta\right) + 
 - **Lateral symmetry:** Left and right wheel loads split evenly ($N_{fl}=N_{fr}=N_f/2$, $N_{rl}=N_{rr}=N_r/2$).
 - **Wheel-lift guard:** Normal forces are physically non-negative ($N_f, N_r \ge 0$); if extreme deceleration/acceleration lifts an axle, that axle clamps to $0\,\text{N}$ and the opposite axle carries $m g \cos\theta$.
 
-## 4. Explicit Phase 1 / Stage 2A Limitations
+## 4. Stage 2B (Part 1) Slip-Based Tyre Model & Surface Presets
+
+Unified longitudinal slip ratio $\lambda \in [-1.0, 1.0]$ with low-speed regularization $v_{\text{eps}} = 0.5\,\text{m/s}$:
+
+$$\lambda = \frac{\omega R_{\text{eff}} - v_x}{\max(|v_x|, |\omega R_{\text{eff}}|, v_{\text{eps}})}$$
+
+- $\lambda = 0$: free rolling; $\lambda < 0$: braking ($\lambda = -1$ locked wheel); $\lambda > 0$: traction.
+- **Piecewise model:** Linear rise to $\mu_{\text{peak}} F_z$ at $|\lambda| = \lambda_{\text{opt}}$, followed by linear drop to $\mu_{\text{slide}} F_z$ at $|\lambda| = 1.0$.
+- **Optional Pacejka Magic Formula:** $F_x = \text{sign}(\lambda)\,\mu_{\text{peak}} F_z \sin\!\big(C \arctan(B|\lambda| - E(B|\lambda| - \arctan(B|\lambda|)))\big)$.
+
+| Surface Preset | $\mu_{\text{peak}}$ | $\mu_{\text{slide}}$ | $\lambda_{\text{opt}}$ | Pacejka $(B, C, E)$ | Basis |
+| :--- | :---: | :---: | :---: | :---: | :--- |
+| `dry` | `0.95` | `0.78` | `0.15` | `(11.0, 1.65, 0.25)` | Configurable clean dry asphalt simulation baseline. |
+| `wet` | `0.60` | `0.45` | `0.12` | `(13.5, 1.65, 0.35)` | Configurable wet asphalt simulation baseline. |
+| `icy` | `0.20` | `0.14` | `0.08` | `(20.0, 1.65, 0.45)` | Configurable low-friction icy road simulation baseline. |
+| `split_mu` | Left / Right independent | Left / Right independent | Left / Right independent | Asymmetric lane | E.g. dry left (`fl`, `rl`) and icy right (`fr`, `rr`). |
+
+- **Tyre model limitations:** Pure longitudinal slip only (no lateral force or friction ellipse coupling yet); normal-load sensitivity of $\mu(F_z)$ and tyre relaxation length lag are omitted.
+
+## 5. Explicit Plant Limitations (Phase 1 / Stage 2A–2B Part 1)
 
 1. **Forward-only 1-DOF motion ($v \ge 0$):** Phase 1 models longitudinal forward motion and stops cleanly at $v = 0$ via zero-crossing sub-step interpolation so dissipative braking never reverses the vehicle. Reverse motion and stationary uphill rollback dynamics are deferred until Phase 2 grade-hold refinements.
 2. **Rigid point-mass body (no pitch, bounce, or lateral dynamics):** Suspension pitch, vertical heave, and cornering/yaw motion are omitted.
