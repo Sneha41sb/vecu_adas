@@ -1,0 +1,51 @@
+# VECU-ADAS Vehicle Plant — Parameters, Units, and Modeling Assumptions
+
+> **Scope Disclaimer:** This project is an academic and engineering simulation study for learning mechanical vehicle dynamics, control systems, and virtual ECU integration. It does **not** claim ISO 26262 compliance, production safety, Euro NCAP certification, or real-road applicability.
+
+## 1. Phase 1 Longitudinal Plant Governing Equations
+
+In the road-aligned coordinate frame ($+s$ forward along the road surface, $+n$ upward normal to the road, uphill road grade $\theta > 0$):
+
+$$m \frac{dv}{dt} = F_{\text{tractive}} - F_{\text{brake}} - F_{\text{drag}} - F_{\text{rolling}} - m g \sin\theta$$
+
+$$\frac{ds}{dt} = v$$
+
+where:
+- $F_{\text{drag}} = \frac{1}{2} \rho C_d A v^2$ (for $v \ge 0$, zero ambient wind assumed)
+- $F_{\text{rolling}} = C_{rr} m g \cos\theta$ (when moving; acts as a static breakaway threshold at $v = 0$)
+
+## 2. Documented Baseline Parameters (Configurable Simulation Assumptions)
+
+| Symbol | Code Field | Default Value | SI Unit | Source / Engineering Basis |
+| :--- | :--- | :--- | :--- | :--- |
+| $m$ | `mass_kg` | `1500.0` | $\text{kg}$ | Configurable baseline assumption representing a mid-size passenger sedan curb mass plus one occupant and test instrumentation. |
+| $\rho$ | `air_density_kg_m3` | `1.225` | $\text{kg/m}^3$ | International Standard Atmosphere (ISA) dry air density at sea level ($15\,^\circ\text{C}$, $101.325\,\text{kPa}$). |
+| $C_d$ | `drag_coefficient` | `0.29` | $-$ | Configurable baseline assumption typical of a modern mid-size passenger sedan. |
+| $A$ | `frontal_area_m2` | `2.20` | $\text{m}^2$ | Configurable baseline assumption typical of a mid-size passenger sedan projected frontal area. |
+| $C_{rr}$ | `rolling_resistance_coeff` | `0.011` | $-$ | Configurable baseline assumption for a passenger radial tyre on dry, smooth asphalt at highway inflation pressure. |
+| $g$ | `gravity_mps2` | `9.81` | $\text{m/s}^2$ | Standard Earth gravitational acceleration. |
+| $L$ | `wheelbase_m` | `2.70` | $\text{m}$ | Configurable baseline assumption for a mid-size passenger sedan wheelbase ($L = l_f + l_r$). |
+| $h_{cg}$ | `cg_height_m` | `0.55` | $\text{m}$ | Configurable baseline assumption for CG height perpendicular to the road surface. |
+| $l_f$ | `cg_to_front_axle_m` | `1.18` | $\text{m}$ | Configurable baseline assumption giving ~56.3% static front weight distribution on level ground. |
+| $l_r$ | `cg_to_rear_axle_m` | `1.52` | $\text{m}$ | Configurable baseline assumption giving ~43.7% static rear weight distribution on level ground. |
+
+## 3. Stage 2A Axle Load Transfer Equations & Assumptions
+
+With uphill grade $\theta > 0$ and longitudinal acceleration $a_x = dv/dt$ ($a_x < 0$ during braking):
+
+$$N_f = m g \left(\frac{l_r}{L}\cos\theta - \frac{h_{cg}}{L}\sin\theta\right) - \frac{m h_{cg}}{L} a_x$$
+
+$$N_r = m g \left(\frac{l_f}{L}\cos\theta + \frac{h_{cg}}{L}\sin\theta\right) + \frac{m h_{cg}}{L} a_x$$
+
+- **Quasi-static pitch assumption:** Suspension spring/damper pitch transients are omitted; pitch moment equilibrium is evaluated instantaneously at each step.
+- **Lateral symmetry:** Left and right wheel loads split evenly ($N_{fl}=N_{fr}=N_f/2$, $N_{rl}=N_{rr}=N_r/2$).
+- **Wheel-lift guard:** Normal forces are physically non-negative ($N_f, N_r \ge 0$); if extreme deceleration/acceleration lifts an axle, that axle clamps to $0\,\text{N}$ and the opposite axle carries $m g \cos\theta$.
+
+## 4. Explicit Phase 1 / Stage 2A Limitations
+
+1. **Forward-only 1-DOF motion ($v \ge 0$):** Phase 1 models longitudinal forward motion and stops cleanly at $v = 0$ via zero-crossing sub-step interpolation so dissipative braking never reverses the vehicle. Reverse motion and stationary uphill rollback dynamics are deferred until Phase 2 grade-hold refinements.
+2. **Rigid point-mass body (no pitch, bounce, or lateral dynamics):** Suspension pitch, vertical heave, and cornering/yaw motion are omitted.
+3. **Zero ambient wind:** $F_{\text{drag}}$ assumes vehicle ground speed $v$ equals airspeed ($v_{\text{wind}} = 0$).
+4. **Speed-independent $C_{rr}$:** Real tyre rolling resistance increases slightly with speed (standing waves at very high speed) and decreases with tyre warm-up; Phase 1 treats $C_{rr}$ as constant.
+5. **No rotational inertia factor ($m_{\text{eff}} = m$):** Rotational inertia of wheels, brake rotors, and powertrain flywheels is omitted in Phase 1 (revisited in Lesson 6 / wheel dynamics extension).
+6. **Ideal actuation & unbounded tyre friction in Phase 1:** `tractive_force_n` and `brake_force_n` act instantaneously without $\mu F_z$ tyre saturation or first-order actuator lag $\tau_b, \tau_p$. Those physical limits are introduced explicitly in **Phase 2**.
