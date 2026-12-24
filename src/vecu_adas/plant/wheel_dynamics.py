@@ -36,7 +36,15 @@ from typing import Literal, Sequence
 
 from .abs_brakes import AbsConfig, AbsPhase, AbsWheelController
 from .axle_loads import compute_axle_loads
-from .hydraulics import HydraulicsConfig
+from .hydraulics import (
+    HydraulicsConfig,
+    WheelBrakeState,
+    fade_factor,
+    first_order_pressure_step,
+    thermal_step,
+)
+from .parameters import VehicleParameters
+from .tyre_model import FourWheelSurface, compute_longitudinal_slip, compute_tyre_force
 
 CornerName = Literal["fl", "fr", "rl", "rr"]
 CORNERS: tuple[str, ...] = ("fl", "fr", "rl", "rr")
@@ -398,14 +406,14 @@ class FourWheelVehiclePlant:
                 for _ in range(40):
                     mid = 0.5 * (lo + hi)
                     v_mid, _ = self._advance(
-                        v, omegas, mid, drive, applied_brake, loads, road_grade_rad
+                        v, omegas, mid, drive, applied_brake_eff, loads, road_grade_rad
                     )
                     if v_mid > 0.0:
                         lo = mid
                     else:
                         hi = mid
                 v_end, _ = self._advance(
-                    v, omegas, lo, drive, applied_brake, loads, road_grade_rad
+                    v, omegas, lo, drive, applied_brake_eff, loads, road_grade_rad
                 )
                 next_pos = pos + 0.5 * (v + max(0.0, v_end)) * lo
                 next_v, next_ws = 0.0, [0.0] * 4

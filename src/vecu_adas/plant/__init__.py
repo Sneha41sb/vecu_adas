@@ -42,6 +42,8 @@ __all__ = [
     "ForceBreakdown",
     "FourWheel",
     "FourWheelSurface",
+    "FourWheelVehiclePlant",
+    "HydraulicsConfig",
     "LongitudinalVehiclePlant",
     "PlantState",
     "PlantStepResult",

@@ -16,6 +16,7 @@ from vecu_adas.plant import (
     FourWheelVehiclePlant,
     HydraulicsConfig,
     WheelBrakeState,
+    brake_demand_from_total,
     fade_factor,
     first_order_pressure_step,
     thermal_step,
@@ -103,9 +104,14 @@ class TestThermalStep(unittest.TestCase):
             cooling_coeff_w_per_k=1000.0,
             disc_heat_capacity_j_per_k=2000.0,
         )
-        # 10 kW into a disc with strong cooling -> small rise.
-        T0 = thermal_step(25.0, 10000.0, cfg, 1.0)
-        self.assertAlmostEqual(T0, 25.0 + 10000.0 / 1000.0, places=1)
+        # Thermal time constant tau_th = C / UA = 2.0 s.
+        # At t = 1.0 s (0.5 * tau_th), T matches exact analytical step response.
+        t_inf = 25.0 + 10000.0 / 1000.0
+        t_1s = thermal_step(25.0, 10000.0, cfg, 1.0)
+        self.assertAlmostEqual(t_1s, t_inf + (25.0 - t_inf) * math.exp(-0.5), places=6)
+        # At t = 30.0 s (15 * tau_th), disc reaches steady-state equilibrium.
+        t_ss = thermal_step(25.0, 10000.0, cfg, 30.0)
+        self.assertAlmostEqual(t_ss, t_inf, places=4)
 
 
 class TestWheelBrakeStateDefaults(unittest.TestCase):
@@ -119,7 +125,7 @@ class TestPlantHydraulicLag(unittest.TestCase):
     def test_brake_torque_ramps_up_with_time_constant(self) -> None:
         cfg = HydraulicsConfig(tau_s=0.10)
         plant = FourWheelVehiclePlant(initial_velocity_mps=20.0, hydraulics_config=cfg)
-        demand = brake_demand_from_total(4 * 500.0)  # 500 N*m per wheel
+        demand = FourWheel.uniform(500.0)  # 500 N*m per wheel
 
         applied_over_time = []
         for _ in range(150):  # 0.15 s

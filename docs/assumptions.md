@@ -105,3 +105,40 @@ The controller receives only the wheel's slip ratio and the upstream torque dema
 4. **ABS runs at the plant step rate** ($dt$), not at a separate faster/slower ECU clock.
 5. **No wheel-speed sensor noise/quantisation** yet (added with the sensor ECU in a later lesson).
 6. **Load transfer uses the previous step's acceleration** (one-step lag, quasi-static within each RK4 step).
+
+## 7. Stage 2D Brake Hydraulics & Thermal Brake Fade
+
+- **First-order caliper pressure lag:** $\tau_s \dot{p}_{\text{actual}} + p_{\text{actual}} = p_{\text{cmd}}$, solved exactly via zero-order-hold (ZOH) exponential update (`tau_s = 0.10 s`, `brake_torque_per_bar_nm = 25.0 N·m/bar`).
+- **Lumped disc thermal balance:** $C_{\text{disc}} \dot{T} = T_{\text{brake,eff}}|\omega| - UA(T - T_{\text{amb}})$ (`C_disc = 2000 J/K`, `UA = 8 W/K`, `T_amb = 25 °C`), also solved with the exact exponential step.
+- **Thermal brake fade:** linear loss above `fade_onset_c = 150 °C` at `fade_rate_per_c = 0.002 /°C`, capped at `max_fade_loss_fraction = 0.80`. Fade acts on **pad–rotor brake torque**, never on tyre–road $\mu$.
+- **Limitations:** single lumped thermal mass per wheel, constant $UA$ (no airflow speed dependence), no fluid boiling/vapour lock, no pad wear.
+
+## 8. Actuation ECU (`src/vecu_adas/actuation/`)
+
+- Exact ZOH first-order powertrain lag (`powertrain_tau_s = 0.15 s`); `brake_cmd_tau_s = 0.0` by default when plant Stage 2D hydraulics are enabled (avoids double-lagging).
+- Hardware torque saturation (`max_drive_torque_nm = 2400 N·m`, `max_brake_torque_nm = 8000 N·m`), slew-rate limits, brake-over-drive priority override, front/rear bias distribution, watchdog command timeout (`command_timeout_s = 0.25 s`), thermal/fade/saturation/degraded diagnostics, and fault efficiency scaling.
+
+## 9. Sensor ECU & 2-State Kalman Filter (`src/vecu_adas/sensors/`)
+
+- Forward-looking radar model with Gaussian noise, FIFO latency buffer (`latency_s = 0.04 s`), min/max range limits (`0.5–150 m`), random/forced dropout, and range bias fault hooks.
+- Ego speed estimate from noisy four-wheel speed average (`noise_std_mps = 0.08 m/s`).
+- Pure-Python 2-state linear Kalman filter `[range_m, range_rate_mps]` using a constant relative-velocity motion model with white-noise acceleration covariance $Q$ and coasting up to `max_coast_age_s = 0.50 s` before flagging `track_stale`.
+
+## 10. ADAS ECU: PID, Collision Risk, ACC, AEB, FSM (`src/vecu_adas/adas/`)
+
+- **Strict isolation:** `adas/` never imports `plant/` and never receives hidden ground-truth states. It reads only sanitized Virtual CAN messages.
+- Discrete PID speed controller with conditional-integration anti-windup and low-pass filtered derivative.
+- Constant-time-gap headway following (`d_des = d_0 + t_h * v_ego`), smoothly min-selected with speed cruising.
+- Collision-risk estimator computes closing speed, TTC, and required deceleration $v_{\text{close}}^2 / (2 \max(r - d_{\text{margin}}, 0.05))$ to drive `AEB_WARN`, `AEB_PARTIAL`, and `AEB_FULL` (active even when ACC is off).
+- Supervisory FSM modes: `OFF`, `STANDBY`, `ACC_SPEED`, `ACC_FOLLOW`, `AEB_WARN`, `AEB_PARTIAL`, `AEB_FULL`, `FAULT`.
+
+## 11. Virtual CAN Bus (`src/vecu_adas/can/`)
+
+- Standard 11-bit arbitration IDs (lower ID = higher priority): `0x100` (`EGO_CHASSIS`), `0x120` (`ACTUATION_STATUS`), `0x150` (`ADAS_CMD`), `0x200` (`SENSOR_PERCEPTION`), `0x210` (`DRIVER_INPUT`).
+- Models propagation + bitrate transmission latency (`500 kbps`, `111 bits/frame`), mailbox delivery, random/selective dropout fault injection, trace logging, and bus utilization statistics.
+
+## 12. Integration, Fault Injection & Timing Analysis (`src/vecu_adas/sim/`, `src/vecu_adas/analysis/`)
+
+- Multi-rate SIL execution: Plant `500 Hz` (`0.002 s`), Actuation/Chassis `100 Hz` (`0.01 s`), Sensor/ADAS `50 Hz` (`0.02 s`).
+- Built-in validation scenarios cover ACC cruise, ACC follow braking lead, AEB on dry/wet/icy/split-$\mu$ roads, radar dropout blackout, selective CAN frame drops, and degraded brake efficiency.
+- Wall-clock ECU execution times (mean, p95, max in µs) are recorded via `time.perf_counter_ns()`. Real-time host timings are indicative software benchmarks only, not hard real-time embedded ECU WCET guarantees.
