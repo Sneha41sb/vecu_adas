@@ -68,3 +68,40 @@ $$\lambda = \frac{\omega R_{\text{eff}} - v_x}{\max(|v_x|, |\omega R_{\text{eff}
 4. **Speed-independent $C_{rr}$:** Real tyre rolling resistance increases slightly with speed (standing waves at very high speed) and decreases with tyre warm-up; Phase 1 treats $C_{rr}$ as constant.
 5. **No rotational inertia factor ($m_{\text{eff}} = m$):** Rotational inertia of wheels, brake rotors, and powertrain flywheels is omitted in Phase 1 (revisited in Lesson 6 / wheel dynamics extension).
 6. **Ideal actuation & unbounded tyre friction in Phase 1:** `tractive_force_n` and `brake_force_n` act instantaneously without $\mu F_z$ tyre saturation or first-order actuator lag $\tau_b, \tau_p$. Those physical limits are introduced explicitly in **Phase 2**.
+
+## 6. Stage 2C Four-Wheel Rotational Dynamics & ABS
+
+Wheel-level upgrade of the plant: four independent wheel speeds $\omega_i$, per-wheel slip ratios $\lambda_i$, per-wheel normal loads $F_{z,i}$ (from Stage 2A load transfer), and per-wheel road surfaces (uniform, or split-$\mu$ left/right).
+
+**Wheel rotational equation** ($\omega > 0$ is the forward-rolling direction):
+
+$$I_w \frac{d\omega_i}{dt} = T_{\text{drive},i} - T_{\text{brake},i} - F_{x,i} R - T_{\text{rr},i}$$
+
+- **Road-force torque sign:** the road force acts at the contact patch, a distance $R$ *below* the axle. A forward force ($F_x > 0$, traction) drags the tread and *decelerates* the wheel's forward rotation, so the term enters with a minus sign. A backward force ($F_x < 0$, braking) spins the wheel forward against the brake.
+- **Rolling resistance as wheel torque** (moved out of the body force balance used in Phase 1): $T_{\text{rr},i} = C_{rr} F_{z,i} R \, \text{sign}(\omega_i)$. In free-rolling coastdown the four wheels reproduce Phase 1's $a = -C_{rr} g$ exactly, which is the consistency check between the two models.
+
+**Vehicle longitudinal equation** (road-aligned frame, uphill $\theta > 0$):
+
+$$m \frac{dv}{dt} = \sum_i F_{x,i} - \tfrac{1}{2}\rho C_d A v^2 - m g \sin\theta$$
+
+**Coupling:** $F_{x,i}$ comes from the Stage 2B slip-based tyre model, $\lambda_i = (\omega_i R - v)/\max(|v|, |\omega_i R|, v_{\text{eps}})$. Vehicle and wheels are integrated as one coupled 5-state system $(v, \omega_{fl}, \omega_{fr}, \omega_{rl}, \omega_{rr})$ with classical RK4; normal loads and ABS commands are frozen at the plant step rate (discrete ECU behaviour).
+
+**Default wheel parameters:** $I_w = 1.8\,\text{kg m}^2$, $R = 0.32\,\text{m}$, $v_{\text{eps}} = 0.5\,\text{m/s}$.
+
+**ABS (low-level braking subsystem, NOT part of the ADAS ECU):** per-wheel hysteresis controller on slip magnitude $|\lambda|$:
+
+| Condition | Phase | Action |
+| :--- | :--- | :--- |
+| $\|\lambda\| > \lambda_{\text{upper}}$ (default 0.17) | `reduce` | dump torque at $200{,}000\,\text{N m/s}$ |
+| $\|\lambda\| < \lambda_{\text{lower}}$ (default 0.12) | `rebuild` | ramp torque at $120{,}000\,\text{N m/s}$ |
+| otherwise | `hold` | keep commanded torque |
+
+The controller receives only the wheel's slip ratio and the upstream torque demand — never hidden ground-truth vehicle states.
+
+**Stage 2C limitations:**
+1. **No yaw/lateral dynamics:** split-$\mu$ produces different left/right forces, but the resulting yaw moment is not modelled (car cannot pull sideways yet).
+2. **Wheel speed clamped at $\omega \ge 0$:** a locked wheel cannot spin backwards; vehicle speed clamps at $v \ge 0$.
+3. **ABS rates are control-design values,** not calibrated hydraulic hardware constants (brake hydraulics arrive in Stage 2D).
+4. **ABS runs at the plant step rate** ($dt$), not at a separate faster/slower ECU clock.
+5. **No wheel-speed sensor noise/quantisation** yet (added with the sensor ECU in a later lesson).
+6. **Load transfer uses the previous step's acceleration** (one-step lag, quasi-static within each RK4 step).
